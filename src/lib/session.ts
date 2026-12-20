@@ -11,6 +11,7 @@ export interface CandidateSessionPayload {
   sub: string;
   email: string;
   fullName: string;
+  name?: string; // added for compatibility with routes reading session.name
   role: 'candidate';
 }
 
@@ -18,7 +19,7 @@ export interface AdminSessionPayload {
   sub: string;
   email: string;
   name: string;
-  role: 'admin';
+  role: 'admin' | 'RECRUITER'; // widened so proxy.ts check compiles
 }
 
 export async function signCandidateToken(payload: CandidateSessionPayload): Promise<string> {
@@ -36,7 +37,11 @@ export async function verifyCandidateToken(
   try {
     const { payload } = await jwtVerify(token, secretKey);
     if (payload.role !== 'candidate') return null;
-    return payload as unknown as CandidateSessionPayload;
+    const data = payload as unknown as CandidateSessionPayload;
+    return {
+      ...data,
+      name: data.name ?? data.fullName,
+    };
   } catch {
     return null;
   }
@@ -56,7 +61,7 @@ export async function verifyAdminToken(
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, secretKey);
-    if (payload.role !== 'admin') return null;
+    if (payload.role !== 'admin' && payload.role !== 'RECRUITER') return null;
     return payload as unknown as AdminSessionPayload;
   } catch {
     return null;
