@@ -32,9 +32,9 @@ export async function proxy(req: NextRequest) {
       return NextResponse.redirect(new URL('/admin/login', req.url));
     }
 
-    if (
+   if (
       (pathname.startsWith('/admin/settings') || pathname.startsWith('/admin/audit-logs')) &&
-      admin.role === 'RECRUITER'
+      String(admin.role).toUpperCase() === 'RECRUITER'
     ) {
       return NextResponse.redirect(new URL('/admin/dashboard?error=forbidden', req.url));
     }
