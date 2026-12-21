@@ -26,7 +26,7 @@ export async function signCandidateToken(payload: CandidateSessionPayload): Prom
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
-    .setExpirationTime('7d')
+    .setExpirationTime('60d')
     .sign(secretKey);
 }
 
@@ -51,7 +51,7 @@ export async function signAdminToken(payload: AdminSessionPayload): Promise<stri
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
-    .setExpirationTime('1d')
+    .setExpirationTime('30d')
     .sign(secretKey);
 }
 
