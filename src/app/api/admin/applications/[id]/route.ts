@@ -1,43 +1,48 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { connectDB } from '@/lib/mongodb';
-import { Application } from '@/models';
+import { ObjectId } from 'mongodb';
 import { ADMIN_COOKIE, verifyAdminToken } from '@/lib/session';
+import clientPromise from '@/lib/mongodb'; // adjust if your db helper has a different path
 
-const ALLOWED_STATUSES = ['New', 'Under Review', 'Shortlisted', 'Selected', 'Rejected'];
+const ALLOWED_STATUSES = ['applied', 'shortlisted', 'rejected', 'hired'];
 
 export async function PATCH(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
 ) {
   try {
     const token = (await cookies()).get(ADMIN_COOKIE)?.value;
-    const admin = await verifyAdminToken(token);
-    if (!admin) {
+    const session = token ? await verifyAdminToken(token) : null;
+
+    if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { id } = await params;
+    const { id } = await context.params;
     const { status } = await req.json();
 
     if (!ALLOWED_STATUSES.includes(status)) {
-      return NextResponse.json({ error: 'Invalid pipeline status.' }, { status: 400 });
+      return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
     }
 
-    await connectDB();
-    const updated = await Application.findByIdAndUpdate(
-      id,
-      { status },
-      { new: true }
+    const client = await clientPromise;
+    const db = client.db();
+
+    const result = await db.collection('applications').updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { status, updatedAt: new Date() } }
     );
 
-    if (!updated) {
-      return NextResponse.json({ error: 'Application not found.' }, { status: 404 });
+    if (result.matchedCount === 0) {
+      return NextResponse.json({ error: 'Application not found' }, { status: 404 });
     }
 
-    return NextResponse.json({ message: 'Pipeline stage updated.', status: updated.status });
-  } catch (err) {
-    console.error('Status update error:', err);
-    return NextResponse.json({ error: 'Failed to update status.' }, { status: 500 });
+    return NextResponse.json({ success: true, status });
+  } catch (error) {
+    console.error('Error updating application status:', error);
+    return NextResponse.json(
+      { error: 'Failed to update status' },
+      { status: 500 }
+    );
   }
 }
