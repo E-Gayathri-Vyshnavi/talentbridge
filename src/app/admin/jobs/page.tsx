@@ -15,12 +15,25 @@ type Job = {
 export default function AdminJobsPage() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch('/api/admin/jobs')
-      .then((res) => res.json())
-      .then((data) => setJobs(data.jobs || data || []))
-      .catch(console.error)
+      .then(async (res) => {
+        const text = await res.text();
+        const data = text ? JSON.parse(text) : {};
+        if (!res.ok) {
+          setError(data.error || `Failed to load jobs (${res.status})`);
+          return [];
+        }
+        return data.jobs || data || [];
+      })
+      .then((list) => setJobs(Array.isArray(list) ? list : []))
+      .catch((err) => {
+        console.error(err);
+        setError('Could not load jobs.');
+        setJobs([]);
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -35,6 +48,12 @@ export default function AdminJobsPage() {
           + Add Job
         </Link>
       </div>
+
+      {error && (
+        <div className="mb-4 p-3 rounded-lg bg-red-50 text-red-700 text-sm">
+          {error}
+        </div>
+      )}
 
       {loading ? (
         <p className="text-slate-500">Loading jobs...</p>

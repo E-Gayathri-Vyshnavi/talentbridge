@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
+import mongoose from 'mongoose';
 import { ADMIN_COOKIE, verifyAdminToken } from '@/lib/session';
-import clientPromise from '@/lib/mongodb'; // adjust if your db helper has a different path
+import { connectDB } from '@/lib/mongodb';
 
 export async function GET(req: NextRequest) {
   try {
@@ -13,12 +14,20 @@ export async function GET(req: NextRequest) {
     }
 
     const status = req.nextUrl.searchParams.get('status');
-    const client = await clientPromise;
-    const db = client.db();
+    await connectDB();
+    const db = mongoose.connection.db;
+
+    if (!db) {
+      return NextResponse.json(
+        { error: 'Database not connected' },
+        { status: 500 }
+      );
+    }
 
     const query: Record<string, unknown> = {};
     if (status && status !== 'all') {
-      query.status = status;
+      // Case-insensitive match for "shortlisted", "Shortlisted", "SHORTLISTED", etc.
+      query.status = { $regex: new RegExp(`^${status.trim()}$`, 'i') };
     }
 
     const applications = await db

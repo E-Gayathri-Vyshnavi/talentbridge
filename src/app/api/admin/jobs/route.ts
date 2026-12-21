@@ -1,74 +1,105 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import crypto from 'crypto';
-import { connectDB } from '@/lib/mongodb';
-import { Job } from '@/models';
+import mongoose from 'mongoose';
 import { ADMIN_COOKIE, verifyAdminToken } from '@/lib/session';
+import { connectDB } from '@/lib/mongodb';
 
-function slugify(text: string) {
-  return text
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
-export async function POST(req: Request) {
+export async function GET() {
   try {
     const token = (await cookies()).get(ADMIN_COOKIE)?.value;
-    const admin = await verifyAdminToken(token);
-    if (!admin) {
+    const session = token ? await verifyAdminToken(token) : null;
+
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    await connectDB();
+    const db = mongoose.connection.db;
+
+    if (!db) {
       return NextResponse.json(
-        { error: 'Unauthorized. Please log in as HR/Admin.' },
-        { status: 401 }
+        { error: 'Database not connected' },
+        { status: 500 }
       );
     }
 
-    const body = await req.json();
-    const {
-      title,
-      companyName,
-      department,
-      location,
-      experienceRange,
-      salaryRange,
-      description,
-      status = 'Published',
-    } = body;
+    const jobs = await db
+      .collection('jobs')
+      .find({})
+      .sort({ createdAt: -1 })
+      .toArray();
 
-    if (!title || !companyName || !department || !location || !experienceRange || !description) {
+    return NextResponse.json({ jobs });
+  } catch (error) {
+    console.error('Error fetching jobs:', error);
+    return NextResponse.json(
+      { error: 'Failed to fetch jobs' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const token = (await cookies()).get(ADMIN_COOKIE)?.value;
+    const session = token ? await verifyAdminToken(token) : null;
+
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const body = await req.json();
+    const { title, department, location, type, description, salary, slug } = body;
+
+    if (!title) {
       return NextResponse.json(
-        { error: 'Please fill in all required job fields including the full description.' },
+        { error: 'Job title is required' },
         { status: 400 }
       );
     }
 
+    const generatedSlug =
+      slug ||
+      title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)+/g, '') +
+        '-' +
+        Date.now().toString().slice(-4);
+
     await connectDB();
+    const db = mongoose.connection.db;
 
-    const baseSlug = slugify(`${title}-${companyName}`);
-    const uniqueSuffix = crypto.randomBytes(2).toString('hex');
-    const slug = `${baseSlug}-${uniqueSuffix}`;
+    if (!db) {
+      return NextResponse.json(
+        { error: 'Database not connected' },
+        { status: 500 }
+      );
+    }
 
-    const job = await Job.create({
-      slug,
-      title: String(title).trim(),
-      companyName: String(companyName).trim(),
-      department: String(department).trim(),
-      location: String(location).trim(),
-      experienceRange: String(experienceRange).trim(),
-      salaryRange: String(salaryRange || 'Competitive').trim(),
-      description: String(description).trim(),
-      status: status === 'Draft' ? 'Draft' : 'Published',
-      createdBy: admin.sub,
-    });
+    const newJob = {
+      title,
+      slug: generatedSlug,
+      department: department || '',
+      location: location || '',
+      type: type || 'Full-time',
+      description: description || '',
+      salary: salary || '',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    const result = await db.collection('jobs').insertOne(newJob);
 
     return NextResponse.json(
-      { message: 'Job published successfully!', job },
+      { success: true, job: { ...newJob, _id: result.insertedId } },
       { status: 201 }
     );
-  } catch (err: unknown) {
-    console.error('Create job error:', err);
-    const message = err instanceof Error ? err.message : 'Failed to publish job.';
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch (error) {
+    console.error('Error creating job:', error);
+    return NextResponse.json(
+      { error: 'Failed to create job' },
+      { status: 500 }
+    );
   }
 }

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
+import mongoose from 'mongoose';
 import { ObjectId } from 'mongodb';
 import { ADMIN_COOKIE, verifyAdminToken } from '@/lib/session';
-import clientPromise from '@/lib/mongodb'; // adjust if your db helper has a different path
+import { connectDB } from '@/lib/mongodb';
 
 const ALLOWED_STATUSES = ['applied', 'shortlisted', 'rejected', 'hired'];
 
@@ -19,25 +20,36 @@ export async function PATCH(
     }
 
     const { id } = await context.params;
-    const { status } = await req.json();
+    const body = await req.json();
+    const normalizedStatus = String(body.status || '').trim().toLowerCase();
 
-    if (!ALLOWED_STATUSES.includes(status)) {
+    if (!ALLOWED_STATUSES.includes(normalizedStatus)) {
       return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
     }
 
-    const client = await clientPromise;
-    const db = client.db();
+    await connectDB();
+    const db = mongoose.connection.db;
+
+    if (!db) {
+      return NextResponse.json(
+        { error: 'Database not connected' },
+        { status: 500 }
+      );
+    }
 
     const result = await db.collection('applications').updateOne(
       { _id: new ObjectId(id) },
-      { $set: { status, updatedAt: new Date() } }
+      { $set: { status: normalizedStatus, updatedAt: new Date() } }
     );
 
     if (result.matchedCount === 0) {
-      return NextResponse.json({ error: 'Application not found' }, { status: 404 });
+      return NextResponse.json(
+        { error: 'Application not found' },
+        { status: 404 }
+      );
     }
 
-    return NextResponse.json({ success: true, status });
+    return NextResponse.json({ success: true, status: normalizedStatus });
   } catch (error) {
     console.error('Error updating application status:', error);
     return NextResponse.json(

@@ -24,19 +24,31 @@ export default function CandidatesTable({
   const [applications, setApplications] = useState<Application[]>([]);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   async function fetchApplications() {
     setLoading(true);
+    setError(null);
     try {
       const url =
         filterStatus === 'all'
           ? '/api/admin/applications'
           : `/api/admin/applications?status=${filterStatus}`;
       const res = await fetch(url);
-      const data = await res.json();
-      setApplications(data.applications || []);
+      const text = await res.text();
+      const data = text ? JSON.parse(text) : {};
+
+      if (!res.ok) {
+        setError(data.error || `Failed to load candidates (${res.status})`);
+        setApplications([]);
+        return;
+      }
+
+      setApplications(Array.isArray(data.applications) ? data.applications : []);
     } catch (err) {
       console.error(err);
+      setError('Could not load candidates.');
+      setApplications([]);
     } finally {
       setLoading(false);
     }
@@ -48,6 +60,7 @@ export default function CandidatesTable({
 
   async function updateStatus(id: string, status: string) {
     setUpdatingId(id);
+    setError(null);
     try {
       const res = await fetch(`/api/admin/applications/${id}`, {
         method: 'PATCH',
@@ -55,17 +68,24 @@ export default function CandidatesTable({
         body: JSON.stringify({ status }),
       });
 
-      if (res.ok) {
-        if (filterStatus !== 'all' && status !== filterStatus) {
-          setApplications((prev) => prev.filter((a) => a._id !== id));
-        } else {
-          setApplications((prev) =>
-            prev.map((a) => (a._id === id ? { ...a, status } : a))
-          );
-        }
+      const text = await res.text();
+      const data = text ? JSON.parse(text) : {};
+
+      if (!res.ok) {
+        setError(data.error || `Failed to update status (${res.status})`);
+        return;
+      }
+
+      if (filterStatus !== 'all' && status.toLowerCase() !== filterStatus) {
+        setApplications((prev) => prev.filter((a) => a._id !== id));
+      } else {
+        setApplications((prev) =>
+          prev.map((a) => (a._id === id ? { ...a, status } : a))
+        );
       }
     } catch (err) {
       console.error(err);
+      setError('Failed to update candidate status.');
     } finally {
       setUpdatingId(null);
     }
@@ -79,6 +99,12 @@ export default function CandidatesTable({
           {applications.length} candidate(s)
         </span>
       </div>
+
+      {error && (
+        <div className="mb-4 p-3 rounded-lg bg-red-50 text-red-700 text-sm">
+          {error}
+        </div>
+      )}
 
       {loading ? (
         <p className="text-slate-500">Loading candidates...</p>
@@ -98,55 +124,63 @@ export default function CandidatesTable({
               </tr>
             </thead>
             <tbody>
-              {applications.map((app) => (
-                <tr
-                  key={app._id}
-                  className="border-b border-slate-100 text-sm hover:bg-slate-50"
-                >
-                  <td className="py-3 px-4 font-medium text-slate-900">
-                    {app.fullName || app.name || 'Unnamed'}
-                  </td>
-                  <td className="py-3 px-4 text-slate-600">{app.email}</td>
-                  <td className="py-3 px-4 text-slate-700">
-                    {app.jobTitle || app.jobSlug || '-'}
-                  </td>
-                  <td className="py-3 px-4">
-                    {app.resumeUrl ? (
-                      <a
-                        href={app.resumeUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-blue-600 hover:underline"
+              {applications.map((app) => {
+                const currentStatus = (app.status || 'applied').toLowerCase();
+                return (
+                  <tr
+                    key={app._id}
+                    className="border-b border-slate-100 text-sm hover:bg-slate-50"
+                  >
+                    <td className="py-3 px-4 font-medium text-slate-900">
+                      {app.fullName || app.name || 'Unnamed'}
+                    </td>
+                    <td className="py-3 px-4 text-slate-600">{app.email}</td>
+                    <td className="py-3 px-4 text-slate-700">
+                      {app.jobTitle || app.jobSlug || '-'}
+                    </td>
+                    <td className="py-3 px-4">
+                      {app.resumeUrl ? (
+                        <a
+                          href={app.resumeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-blue-600 hover:underline"
+                        >
+                          View PDF
+                        </a>
+                      ) : (
+                        <span className="text-slate-400">N/A</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className="px-2.5 py-1 rounded-full text-xs font-medium capitalize bg-slate-100 text-slate-700">
+                        {currentStatus}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 flex gap-2">
+                      <button
+                        disabled={
+                          updatingId === app._id ||
+                          currentStatus === 'shortlisted'
+                        }
+                        onClick={() => updateStatus(app._id, 'shortlisted')}
+                        className="px-3 py-1 rounded bg-green-600 text-white text-xs hover:bg-green-700 disabled:opacity-50"
                       >
-                        View PDF
-                      </a>
-                    ) : (
-                      <span className="text-slate-400">N/A</span>
-                    )}
-                  </td>
-                  <td className="py-3 px-4">
-                    <span className="px-2.5 py-1 rounded-full text-xs font-medium capitalize bg-slate-100 text-slate-700">
-                      {app.status || 'applied'}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 flex gap-2">
-                    <button
-                      disabled={updatingId === app._id || app.status === 'shortlisted'}
-                      onClick={() => updateStatus(app._id, 'shortlisted')}
-                      className="px-3 py-1 rounded bg-green-600 text-white text-xs hover:bg-green-700 disabled:opacity-50"
-                    >
-                      Shortlist
-                    </button>
-                    <button
-                      disabled={updatingId === app._id || app.status === 'rejected'}
-                      onClick={() => updateStatus(app._id, 'rejected')}
-                      className="px-3 py-1 rounded bg-red-600 text-white text-xs hover:bg-red-700 disabled:opacity-50"
-                    >
-                      Reject
-                    </button>
-                  </td>
-                </tr>
-              ))}
+                        Shortlist
+                      </button>
+                      <button
+                        disabled={
+                          updatingId === app._id || currentStatus === 'rejected'
+                        }
+                        onClick={() => updateStatus(app._id, 'rejected')}
+                        className="px-3 py-1 rounded bg-red-600 text-white text-xs hover:bg-red-700 disabled:opacity-50"
+                      >
+                        Reject
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
