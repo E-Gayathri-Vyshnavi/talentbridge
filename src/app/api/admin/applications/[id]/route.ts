@@ -5,7 +5,7 @@ import { ObjectId } from 'mongodb';
 import { ADMIN_COOKIE, verifyAdminToken } from '@/lib/session';
 import { connectDB } from '@/lib/mongodb';
 
-const ALLOWED_STATUSES = ['applied', 'shortlisted', 'rejected', 'hired'];
+const ALLOWED_STATUSES = ['applied', 'shortlisted','selected', 'rejected', 'hired'];
 
 export async function PATCH(
   req: NextRequest,
